@@ -4,7 +4,7 @@ Type definitions for perfSONAR MCP server
 
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 # Configuration types
@@ -155,8 +155,13 @@ class PSchedulerTaskRequest(BaseModel):
 class PSchedulerTaskResponse(BaseModel):
     """Response from creating a pScheduler task"""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     task: str  # Task URL
     schedule: Optional[Dict[str, Any]] = None
+    run: Optional[str] = None  # URL of the task's first run, once it is scheduled
+    start_time: Optional[str] = Field(default=None, alias="start-time")
+    end_time: Optional[str] = Field(default=None, alias="end-time")
 
 
 class PSchedulerRunStatus(BaseModel):
@@ -164,17 +169,29 @@ class PSchedulerRunStatus(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    run: Optional[str] = None  # Run URL
-    task: Optional[str] = None  # Task URL
+    # pScheduler names the run and task URLs "href" and "task-href"
+    run: Optional[str] = Field(default=None, validation_alias=AliasChoices("run", "href"))
+    task: Optional[str] = Field(default=None, validation_alias=AliasChoices("task", "task-href"))
     state: Optional[str] = None  # pending, running, finished, failed, etc.
     state_display: Optional[str] = Field(default=None, alias="state-display")
     start_time: Optional[str] = Field(default=None, alias="start-time")
     end_time: Optional[str] = Field(default=None, alias="end-time")
-    result: Optional[Dict[str, Any]] = None
+    errors: Optional[str] = None  # Why the run did not start
+    result: Optional[Dict[str, Any]] = None  # This participant's result
+    # All participants' results combined; reported through get_result, not in the status
+    result_merged: Optional[Dict[str, Any]] = Field(
+        default=None, alias="result-merged", exclude=True
+    )
 
 
 class PSchedulerResult(BaseModel):
-    """Result from a completed pScheduler test"""
+    """Result from a completed pScheduler test.
+
+    pScheduler puts the measurements beside "succeeded", under names that depend
+    on the test type, so they are kept as extra fields.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     succeeded: bool
     error: Optional[str] = None

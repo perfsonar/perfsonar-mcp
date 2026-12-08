@@ -58,14 +58,20 @@ async def test_schedule_on_listed_host_posts_to_that_host(requests) -> None:
     client = PSchedulerClient(BASE, allowed_hosts={"listed.example"})
     result = await client.schedule_latency_test("Listed.Example", "dest.example")
     assert result.task == TASK_URL
-    assert [str(r.url) for r in requests] == ["https://listed.example/pscheduler/tasks"]
+    assert [str(r.url) for r in requests] == [
+        "https://listed.example/pscheduler/tasks",
+        f"{TASK_URL}/runs/first",
+    ]
 
 
 @pytest.mark.asyncio
 async def test_schedule_on_base_host_needs_no_allowlist(requests) -> None:
     client = PSchedulerClient(BASE)
     await client.schedule_throughput_test("base.example", "dest.example")
-    assert [str(r.url) for r in requests] == ["https://base.example/pscheduler/tasks"]
+    assert [str(r.url) for r in requests] == [
+        "https://base.example/pscheduler/tasks",
+        "https://base.example/pscheduler/tasks/task-1/runs/first",
+    ]
 
 
 @pytest.mark.parametrize(

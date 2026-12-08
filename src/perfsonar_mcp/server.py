@@ -253,7 +253,7 @@ class PerfSONARMCPServer:
                         "properties": {
                             "runUrl": {
                                 "type": "string",
-                                "description": "Run URL from test scheduling",
+                                "description": "Run URL or task URL from test scheduling",
                             },
                         },
                         "required": ["runUrl"],
@@ -267,7 +267,7 @@ class PerfSONARMCPServer:
                         "properties": {
                             "runUrl": {
                                 "type": "string",
-                                "description": "Run URL from test scheduling",
+                                "description": "Run URL or task URL from test scheduling",
                             },
                         },
                         "required": ["runUrl"],
@@ -420,7 +420,12 @@ class PerfSONARMCPServer:
                     )
                     return CallToolResult(
                         content=[
-                            TextContent(type="text", text=json.dumps(result.model_dump(), indent=2))
+                            TextContent(
+                                type="text",
+                                text=json.dumps(
+                                    result.model_dump(by_alias=True, exclude_none=True), indent=2
+                                ),
+                            )
                         ]
                     )
 
@@ -433,7 +438,12 @@ class PerfSONARMCPServer:
                     )
                     return CallToolResult(
                         content=[
-                            TextContent(type="text", text=json.dumps(result.model_dump(), indent=2))
+                            TextContent(
+                                type="text",
+                                text=json.dumps(
+                                    result.model_dump(by_alias=True, exclude_none=True), indent=2
+                                ),
+                            )
                         ]
                     )
 
@@ -443,12 +453,21 @@ class PerfSONARMCPServer:
                     )
                     return CallToolResult(
                         content=[
-                            TextContent(type="text", text=json.dumps(result.model_dump(), indent=2))
+                            TextContent(
+                                type="text",
+                                text=json.dumps(
+                                    result.model_dump(by_alias=True, exclude_none=True), indent=2
+                                ),
+                            )
                         ]
                     )
 
                 elif name == "get_test_status":
                     result = await self.pscheduler_client.get_run_status(arguments["runUrl"])
+                    if not result:
+                        return CallToolResult(
+                            content=[TextContent(type="text", text="Task has no runs yet")]
+                        )
                     return CallToolResult(
                         content=[
                             TextContent(
@@ -464,7 +483,8 @@ class PerfSONARMCPServer:
                         return CallToolResult(
                             content=[
                                 TextContent(
-                                    type="text", text=json.dumps(result.model_dump(), indent=2)
+                                    type="text",
+                                    text=json.dumps(result.model_dump(exclude_none=True), indent=2),
                                 )
                             ]
                         )

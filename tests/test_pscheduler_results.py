@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from perfsonar_mcp.pscheduler import PSchedulerClient
+from perfsonar_mcp.types import PSchedulerTaskRequest, PSchedulerTestSpec
 
 
 @asynccontextmanager
@@ -235,3 +236,202 @@ async def test_result_endpoint_redirect_is_not_followed() -> None:
         "https://scheduler.example/pscheduler/runs/run-1",
         "https://scheduler.example/pscheduler/runs/run-1/result",
     ]
+
+
+# A latency run in the shape pScheduler returns, with example values.
+LATENCY_RESULT = {
+    "schema": 1,
+    "succeeded": True,
+    "packets-lost": 0,
+    "packets-sent": 100,
+    "histogram-ttl": {"255": 100},
+    "max-clock-error": 0.5,
+    "packets-received": 100,
+    "histogram-latency": {"10.1": 60, "10.2": 40},
+    "packets-reordered": 0,
+    "packets-duplicated": 0,
+}
+RUN_HREF = "https://scheduler.example/pscheduler/tasks/task-1/runs/run-1"
+LATENCY_RUN = {
+    "added": "2026-01-01T00:00:12+00:00",
+    "state": "finished",
+    "errors": None,
+    "result": LATENCY_RESULT,
+    "duration": "PT15S",
+    "end-time": "2026-01-01T00:00:45+00:00",
+    "priority": None,
+    "start-time": "2026-01-01T00:00:30+00:00",
+    "limit-diags": "Proposal meets limits",
+    "participant": 0,
+    "result-full": [LATENCY_RESULT],
+    "participants": ["scheduler.example"],
+    "result-merged": LATENCY_RESULT,
+    "state-display": "Finished",
+    "participant-data": {},
+    "participant-data-full": [{}],
+    "href": RUN_HREF,
+    "task-href": "https://scheduler.example/pscheduler/tasks/task-1",
+    "result-href": f"{RUN_HREF}/result",
+}
+
+
+@pytest.mark.asyncio
+async def test_result_keeps_the_measurements_of_a_run() -> None:
+    """pScheduler results are flat; every measurement must survive."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=LATENCY_RUN)
+
+    async with mocked_scheduler(handler) as client:
+        result = await client.get_result(RUN_HREF)
+
+    assert result is not None
+    assert result.model_dump(exclude_none=True) == LATENCY_RESULT
+
+
+@pytest.mark.asyncio
+async def test_result_endpoint_keeps_the_measurements() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/result"):
+            return httpx.Response(200, json=LATENCY_RESULT)
+        return httpx.Response(200, json={"state": "finished"})
+
+    async with mocked_scheduler(handler) as client:
+        result = await client.get_result(RUN_HREF)
+
+    assert result is not None
+    assert result.model_dump(exclude_none=True) == LATENCY_RESULT
+
+
+@pytest.mark.asyncio
+async def test_result_prefers_the_merged_result() -> None:
+    """With two participants, "result" is only the lead's half."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "state": "finished",
+                "result": {"succeeded": True, "half": "lead"},
+                "result-merged": {"succeeded": True, "throughput-bits": 9e9},
+            },
+        )
+
+    async with mocked_scheduler(handler) as client:
+        result = await client.get_result(RUN_HREF)
+
+    assert result is not None
+    assert result.model_dump(exclude_none=True) == {"succeeded": True, "throughput-bits": 9e9}
+
+
+@pytest.mark.asyncio
+async def test_status_of_a_task_url_is_the_status_of_its_latest_run() -> None:
+    requests: List[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if request.url.path.endswith("/tasks/task-1/runs"):
+            return httpx.Response(200, json=["/runs/old", RUN_HREF])
+        return httpx.Response(200, json=LATENCY_RUN)
+
+    async with mocked_scheduler(handler) as client:
+        status = await client.get_run_status("/tasks/task-1")
+
+    assert status is not None
+    assert status.state == "finished"
+    assert status.run == RUN_HREF
+    assert status.start_time == "2026-01-01T00:00:30+00:00"
+    assert requests == ["https://scheduler.example/pscheduler/tasks/task-1/runs", RUN_HREF]
+
+
+@pytest.mark.asyncio
+async def test_status_of_a_task_without_runs_is_none() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    async with mocked_scheduler(handler) as client:
+        assert await client.get_run_status("/tasks/task-1") is None
+
+
+@pytest.mark.asyncio
+async def test_status_of_a_run_that_never_started_says_why() -> None:
+    errors = "Gave up after too many scheduling conflicts"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"state": "nonstart", "errors": errors})
+
+    async with mocked_scheduler(handler) as client:
+        status = await client.get_run_status(RUN_HREF)
+
+    assert status.model_dump(by_alias=True)["errors"] == errors
+
+
+def latency_task() -> PSchedulerTaskRequest:
+    return PSchedulerTaskRequest(
+        test=PSchedulerTestSpec(type="latency", spec={"dest": "dest.example"})
+    )
+
+
+@pytest.mark.asyncio
+async def test_created_task_reports_its_first_run() -> None:
+    requests: List[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(f"{request.method} {request.url}")
+        if request.method == "POST":
+            return httpx.Response(200, json="https://scheduler.example/pscheduler/tasks/task-1")
+        return httpx.Response(200, json=LATENCY_RUN)
+
+    async with mocked_scheduler(handler) as client:
+        created = await client.create_task(latency_task())
+
+    assert created.model_dump(by_alias=True, exclude_none=True) == {
+        "task": "https://scheduler.example/pscheduler/tasks/task-1",
+        "run": RUN_HREF,
+        "start-time": "2026-01-01T00:00:30+00:00",
+        "end-time": "2026-01-01T00:00:45+00:00",
+    }
+    assert requests == [
+        "POST https://scheduler.example/pscheduler/tasks",
+        "GET https://scheduler.example/pscheduler/tasks/task-1/runs/first",
+    ]
+
+
+@pytest.mark.parametrize("failure", [httpx.Response(404), httpx.ReadTimeout("slow")])
+@pytest.mark.asyncio
+async def test_created_task_without_a_run_yet_reports_the_task_alone(failure) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json="https://scheduler.example/pscheduler/tasks/task-1")
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    async with mocked_scheduler(handler) as client:
+        created = await client.create_task(latency_task())
+
+    assert created.model_dump(by_alias=True, exclude_none=True) == {
+        "task": "https://scheduler.example/pscheduler/tasks/task-1"
+    }
+
+
+@pytest.mark.asyncio
+async def test_result_of_a_run_that_never_started_is_a_failure_that_says_why() -> None:
+    """Such a run will never have a result, so "not completed yet" would mislead."""
+    errors = "Gave up after too many scheduling conflicts."
+    requests: List[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(200, json={"state": "nonstart", "errors": errors})
+
+    async with mocked_scheduler(handler) as client:
+        result = await client.get_result(RUN_HREF)
+
+    assert result is not None
+    assert result.model_dump(exclude_none=True) == {
+        "succeeded": False,
+        "state": "nonstart",
+        "error": errors,
+    }
+    assert requests == [RUN_HREF]
