@@ -52,6 +52,13 @@ tolerations: []
 
 affinity: {}
 
+# Authentication for the HTTP endpoint.
+#   bearer: clients must send the token in the perfsonar-mcp-auth Secret.
+#   none:   no authentication. Anyone who can reach the endpoint can use every
+#           tool, including scheduling tests on the allowed pScheduler hosts.
+auth:
+  mode: bearer
+
 # perfSONAR Configuration
 config:
   perfsonarHost: "uct2-net1.mwt2.org"
@@ -59,7 +66,9 @@ config:
   pschedulerUrl: "" # Defaults to https://{perfsonarHost}/pscheduler
   pschedulerAllowedHosts: "" # Comma-separated extra pScheduler hostnames
 
-# Environment variables from configuration and secrets
+# Environment variables from configuration and secrets.
+# PERFSONAR_MCP_AUTH_MODE is set from auth.mode, and the
+# PERFSONAR_MCP_AUTH_TOKEN entry is left out when auth.mode is none.
 env:
   - name: PERFSONAR_MCP_AUTH_TOKEN
     valueFrom:

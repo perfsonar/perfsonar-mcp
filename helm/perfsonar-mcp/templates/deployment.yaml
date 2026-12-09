@@ -1,3 +1,6 @@
+{{- if not (has .Values.auth.mode (list "bearer" "none")) }}
+{{- fail "auth.mode must be \"bearer\" or \"none\"" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,7 +37,13 @@ spec:
         image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         env:
-          {{- toYaml .Values.env | nindent 10 }}
+          - name: PERFSONAR_MCP_AUTH_MODE
+            value: {{ .Values.auth.mode | quote }}
+          {{- range .Values.env }}
+          {{- if not (and (eq $.Values.auth.mode "none") (eq .name "PERFSONAR_MCP_AUTH_TOKEN")) }}
+          {{- toYaml (list .) | nindent 10 }}
+          {{- end }}
+          {{- end }}
         ports:
         - name: http
           containerPort: 8000

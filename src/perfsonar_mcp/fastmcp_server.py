@@ -101,14 +101,40 @@ class _BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
+def _auth_token() -> Optional[bytes]:
+    """
+    Return the bearer token the web transports must require, or None for no authentication.
+
+    Authentication is only off when PERFSONAR_MCP_AUTH_MODE is exactly "none", so a
+    missing token or a mistyped mode stops the server instead of opening it.
+    """
+    mode = os.getenv("PERFSONAR_MCP_AUTH_MODE", "bearer")
+    token = os.getenv("PERFSONAR_MCP_AUTH_TOKEN", "")
+    if mode == "none":
+        if token:
+            raise ValueError(
+                "PERFSONAR_MCP_AUTH_TOKEN must not be set when PERFSONAR_MCP_AUTH_MODE is none"
+            )
+        return None
+    if mode != "bearer":
+        raise ValueError('PERFSONAR_MCP_AUTH_MODE must be "bearer" or "none"')
+    if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        raise ValueError("PERFSONAR_MCP_AUTH_TOKEN must be set to a valid bearer token")
+    return token.encode("ascii")
+
+
 class _AuthenticatedFastMCP(FastMCP):
     def http_app(self, *args: Any, **kwargs: Any) -> StarletteWithLifespan:
-        """Require a bearer token before creating either web transport."""
-        token = os.getenv("PERFSONAR_MCP_AUTH_TOKEN", "")
-        if not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
-            raise ValueError("PERFSONAR_MCP_AUTH_TOKEN must be set to a valid bearer token")
+        """Require a bearer token on either web transport unless authentication is off."""
+        token = _auth_token()
         app = super().http_app(*args, **kwargs)
-        app.add_middleware(_BearerAuthMiddleware, token=token.encode("ascii"))
+        if token is None:
+            logger.warning(
+                "PERFSONAR_MCP_AUTH_MODE is none: serving HTTP without authentication. "
+                "Anyone who can reach this server can use every tool, including scheduling tests."
+            )
+        else:
+            app.add_middleware(_BearerAuthMiddleware, token=token)
         return app
 
 

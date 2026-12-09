@@ -100,6 +100,12 @@ For SSE, use `--transport sse` and connect to `http://127.0.0.1:8000/sse`.
 Keep the token secret and use HTTPS for remote clients. See [Deployment](DEPLOYMENT.md)
 for secret configuration and reverse proxy guidance.
 
+To serve HTTP and SSE without authentication, set `PERFSONAR_MCP_AUTH_MODE=none`
+and leave `PERFSONAR_MCP_AUTH_TOKEN` unset. Anyone who can reach the server can
+then use every tool, including scheduling tests on the allowed pScheduler hosts.
+See [Running without authentication](DEPLOYMENT.md#running-without-authentication)
+before using it.
+
 ### Docker
 
 ```bash

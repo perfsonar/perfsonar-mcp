@@ -277,15 +277,48 @@ sudo systemctl reload nginx
 python -m perfsonar_mcp
 ```
 
+## Running without authentication
+
+By default the HTTP and SSE transports require a bearer token, and the server
+does not start without one. To turn authentication off, set
+`PERFSONAR_MCP_AUTH_MODE=none` and leave `PERFSONAR_MCP_AUTH_TOKEN` unset. With
+Helm, set `auth.mode=none`; the chart then leaves the token Secret out.
+
+The server refuses to start if the mode is anything other than `bearer` or
+`none`, or if the mode is `none` and a token is also set, so a missing Secret or
+a mistyped value cannot turn authentication off by accident.
+
+Without authentication, anyone who can reach the server can use every tool. That
+includes scheduling latency, RTT and throughput tests on the `PSCHEDULER_URL`
+host and every host in `PSCHEDULER_ALLOWED_HOSTS`. Before choosing this mode,
+consider:
+
+- **Whether it widens access.** perfSONAR hosts usually accept pScheduler
+  requests without authentication, so this mode often grants nothing a caller
+  could not do directly. It does grant more if the server can reach hosts or an
+  archive that its callers cannot, or if those hosts give the server's address
+  more generous pScheduler limits than they give everyone else.
+- **Attribution.** The pScheduler hosts see the server's address, not the
+  caller's. Their limits and logs can no longer tell one caller from another,
+  and blocking an abusive caller there blocks the server for everyone.
+- **Load.** Throughput tests need a host to themselves. A caller who schedules
+  many of them can keep that host's regular tests from running.
+
+If something in front of the server authenticates callers, such as a reverse
+proxy or a private network, `none` leaves access control to it.
+
 ## Environment Variables
 
 ### Required
 - `PERFSONAR_HOST` - Your perfSONAR host (e.g., perfsonar.example.com)
-- `PERFSONAR_MCP_AUTH_TOKEN` - Required for HTTP and SSE only. Generate a
+- `PERFSONAR_MCP_AUTH_TOKEN` - Required for HTTP and SSE unless
+  `PERFSONAR_MCP_AUTH_MODE=none`. Generate a
   high-entropy token with `openssl rand -hex 32`. Restart the server after
   changing it, and update clients to use the new token.
 
 ### Optional
+- `PERFSONAR_MCP_AUTH_MODE` - Authentication for HTTP and SSE: `bearer` (default)
+  or `none`. See [Running without authentication](#running-without-authentication).
 - `LOOKUP_SERVICE_URL` - Lookup service endpoint (default: https://lookup.perfsonar.net/lookup)
 - `PSCHEDULER_URL` - pScheduler endpoint (default: https://{PERFSONAR_HOST}/pscheduler)
 - `PSCHEDULER_ALLOWED_HOSTS` - Comma-separated hostnames of other pScheduler hosts that tasks may be scheduled on and read from (default: none). Entries are bare hostnames: no scheme, port, or path. Set `config.pschedulerAllowedHosts` when deploying with Helm.

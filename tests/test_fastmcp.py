@@ -161,5 +161,92 @@ async def test_web_transport_accepts_valid_bearer_token(monkeypatch):
     assert response.json()["result"]["serverInfo"]["name"] == "perfsonar-mcp"
 
 
+
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-03-26",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    },
+}
+
+
+@pytest.mark.asyncio
+async def test_auth_mode_none_serves_requests_without_a_token(monkeypatch, caplog):
+    from perfsonar_mcp.fastmcp_server import mcp
+
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_MODE", "none")
+    monkeypatch.delenv("PERFSONAR_MCP_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("PERFSONAR_HOST", "perfsonar.example.com")
+    with caplog.at_level("WARNING"):
+        app = mcp.http_app(transport="http", json_response=True)
+    assert "without authentication" in caplog.text
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+        ) as client,
+    ):
+        response = await client.post(
+            "/mcp",
+            headers={"Accept": "application/json, text/event-stream"},
+            json=INITIALIZE,
+        )
+    assert response.status_code == 200
+    assert response.json()["result"]["serverInfo"]["name"] == "perfsonar-mcp"
+
+
+@pytest.mark.parametrize("transport", ["http", "sse"])
+def test_auth_mode_none_with_a_token_is_refused(monkeypatch, transport):
+    """One of the two settings is a mistake, so do not guess which."""
+    from perfsonar_mcp.fastmcp_server import mcp
+
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_MODE", "none")
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_TOKEN", "test-fixture")
+    with pytest.raises(ValueError, match="PERFSONAR_MCP_AUTH_TOKEN.*PERFSONAR_MCP_AUTH_MODE"):
+        mcp.http_app(transport=transport)
+
+
+@pytest.mark.parametrize("token", [None, "test-fixture"])
+@pytest.mark.parametrize("mode", ["", "None", "NONE", " none", "none ", "off", "false", "Bearer"])
+def test_unknown_auth_mode_is_refused(monkeypatch, mode, token):
+    """Only the exact value "none" turns authentication off; a typo must not."""
+    from perfsonar_mcp.fastmcp_server import mcp
+
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_MODE", mode)
+    if token is None:
+        monkeypatch.delenv("PERFSONAR_MCP_AUTH_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("PERFSONAR_MCP_AUTH_TOKEN", token)
+    with pytest.raises(ValueError, match="PERFSONAR_MCP_AUTH_MODE"):
+        mcp.http_app(transport="http")
+
+
+@pytest.mark.asyncio
+async def test_auth_mode_bearer_still_requires_the_token(monkeypatch):
+    from perfsonar_mcp.fastmcp_server import mcp
+
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_MODE", "bearer")
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_TOKEN", "test-fixture")
+    app = mcp.http_app(transport="http")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+    ) as client:
+        response = await client.post("/mcp", json=INITIALIZE)
+    assert response.status_code == 401
+
+
+def test_auth_mode_bearer_without_a_token_is_refused(monkeypatch):
+    from perfsonar_mcp.fastmcp_server import mcp
+
+    monkeypatch.setenv("PERFSONAR_MCP_AUTH_MODE", "bearer")
+    monkeypatch.delenv("PERFSONAR_MCP_AUTH_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="PERFSONAR_MCP_AUTH_TOKEN"):
+        mcp.http_app(transport="http")
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
