@@ -120,8 +120,12 @@ mcp = _AuthenticatedFastMCP(
 Available capabilities:
 - Query historical measurements with filters
 - Get throughput, latency, and packet loss data
-- Discover perfSONAR testpoints globally
 - Schedule and monitor network tests via pScheduler
+- Discover perfSONAR testpoints globally
+
+Tests can only be scheduled from the hosts that list_pscheduler_hosts returns.
+Call it first to choose the source of a test. Testpoints found with the lookup
+tools can be the destination of a test, not its source.
 """,
     lifespan=lifespan,
 )
@@ -285,7 +289,10 @@ async def lookup_testpoints(
     locationCity: Optional[str] = None,
     locationCountry: Optional[str] = None,
 ) -> str:
-    """Find perfSONAR testpoints using the lookup service.
+    """Find perfSONAR testpoints using the lookup service, to use as the destination of a test.
+
+    A test cannot be scheduled from a testpoint found here. Use
+    list_pscheduler_hosts for the hosts that can be the source of a test.
 
     Args:
         serviceType: Service type filter (e.g., 'bwctl', 'owamp')
@@ -304,7 +311,10 @@ async def find_pscheduler_services(
     locationCity: Optional[str] = None,
     locationCountry: Optional[str] = None,
 ) -> str:
-    """Find pScheduler services for running tests.
+    """Find pScheduler services using the lookup service, to use as the destination of a test.
+
+    A test cannot be scheduled from a service found here. Use
+    list_pscheduler_hosts for the hosts that can be the source of a test.
 
     Args:
         locationCity: City filter (e.g., 'Chicago', 'London')
@@ -321,6 +331,21 @@ async def find_pscheduler_services(
 
 
 @mcp.tool()
+async def list_pscheduler_hosts() -> str:
+    """List the hosts a test can be scheduled from. Call this before scheduling a test.
+
+    These are the only hosts this server submits tests to, so the source of a
+    scheduled test must be one of them; any other source is refused. The
+    destination of a test does not have to be in this list. To find
+    destinations elsewhere, use the lookup tools.
+
+    Returns:
+        JSON string with the hosts, in "hosts"
+    """
+    return json.dumps({"hosts": pscheduler_client.hosts}, indent=2)
+
+
+@mcp.tool()
 async def schedule_throughput_test(
     dest: str,
     source: Optional[str] = None,
@@ -329,9 +354,13 @@ async def schedule_throughput_test(
 ) -> str:
     """Schedule a throughput test using pScheduler.
 
+    The source must be one of the hosts from list_pscheduler_hosts; any other
+    source is refused. The destination can be any host that runs pScheduler.
+
     Args:
         dest: Destination host for the test
-        source: Optional source host (if not specified, uses pScheduler host)
+        source: Host the test runs from; one of the hosts from list_pscheduler_hosts.
+            If omitted, the test is submitted to dest, which must then be one of them.
         duration: Test duration in ISO 8601 format (e.g., 'PT30S' for 30 seconds)
         slip: Schedule slip time in ISO 8601 format (e.g., 'PT10M' for 10 minutes)
 
@@ -352,9 +381,13 @@ async def schedule_latency_test(
 ) -> str:
     """Schedule a latency test using pScheduler.
 
+    The source must be one of the hosts from list_pscheduler_hosts; any other
+    source is refused. The destination can be any host that answers the test.
+
     Args:
         dest: Destination host for the test
-        source: Optional source host (if not specified, uses pScheduler host)
+        source: Host the test runs from; one of the hosts from list_pscheduler_hosts.
+            If omitted, the test is submitted to dest, which must then be one of them.
         packetCount: Number of packets to send (default: 600)
         packetInterval: Interval between packets in seconds (default: 0.1)
         slip: Schedule slip time in ISO 8601 format (e.g., 'PT10M' for 10 minutes)
@@ -376,8 +409,11 @@ async def schedule_rtt_test(
 ) -> str:
     """Schedule an RTT (ping) test using pScheduler.
 
+    The test is submitted to dest, which must be one of the hosts from
+    list_pscheduler_hosts; any other host is refused.
+
     Args:
-        dest: Destination host for the test
+        dest: Destination host for the test; one of the hosts from list_pscheduler_hosts
         count: Number of pings (default: 10)
         slip: Schedule slip time in ISO 8601 format (e.g., 'PT10M' for 10 minutes)
 

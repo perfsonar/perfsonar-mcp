@@ -144,7 +144,7 @@ Add to your `claude_desktop_config.json`:
 For web-based access, use an MCP client that can send a custom bearer
 `Authorization` header. See [Examples](EXAMPLES.md#web-server-setup-ssehttp).
 
-## 🔧 Available Tools (13)
+## 🔧 Available Tools (14)
 
 ### Measurement Archive (6)
 - `query_measurements` - Search measurements
@@ -155,10 +155,11 @@ For web-based access, use an MCP client that can send a custom bearer
 - `get_available_event_types` - List types
 
 ### Lookup Service (2)
-- `lookup_testpoints` - Find testpoints
-- `find_pscheduler_services` - Find pScheduler
+- `lookup_testpoints` - Find testpoints to use as test destinations
+- `find_pscheduler_services` - Find pScheduler services to use as test destinations
 
-### pScheduler (5)
+### pScheduler (6)
+- `list_pscheduler_hosts` - List the hosts tests can be scheduled from (web server only)
 - `schedule_throughput_test` - Run throughput test
 - `schedule_latency_test` - Run latency test
 - `schedule_rtt_test` - Run RTT test

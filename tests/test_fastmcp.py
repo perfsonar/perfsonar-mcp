@@ -40,6 +40,7 @@ async def test_fastmcp_tools_registered():
         "get_available_event_types",
         "lookup_testpoints",
         "find_pscheduler_services",
+        "list_pscheduler_hosts",
         "schedule_throughput_test",
         "schedule_latency_test",
         "schedule_rtt_test",

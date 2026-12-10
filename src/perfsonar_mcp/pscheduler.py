@@ -74,10 +74,18 @@ class PSchedulerClient:
             verify=tls_verify(),
         )
 
+    @property
+    def hosts(self) -> List[str]:
+        """The hosts tasks may be submitted to: the base URL's host and the allowed hosts."""
+        return sorted(self.allowed_hosts)
+
     def _scheduler_url(self, host: str) -> str:
         """Return the pScheduler URL for a host, which must be an allowed host."""
         if host.lower() not in self.allowed_hosts:
-            raise ValueError(f"{host!r} is not an allowed pScheduler host")
+            raise ValueError(
+                f"{host!r} is not an allowed pScheduler host; "
+                "list_pscheduler_hosts lists the hosts tests can be scheduled from"
+            )
         return f"https://{host.lower()}/pscheduler"
 
     def _is_base_origin(self, target: httpx.URL) -> bool:
