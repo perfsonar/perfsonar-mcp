@@ -150,6 +150,7 @@ class PSchedulerTaskRequest(BaseModel):
     test: PSchedulerTestSpec
     schedule: Optional[Dict[str, Any]] = None
     archives: Optional[List[Dict[str, Any]]] = None
+    reference: Optional[Dict[str, Any]] = None
 
 
 class PSchedulerTaskResponse(BaseModel):
@@ -191,6 +192,13 @@ class ThroughputTestSpec(BaseModel):
     interval: Optional[str] = None
 
 
+class TraceTestSpec(BaseModel):
+    """Specification for a trace (traceroute) test"""
+
+    source: Optional[str] = None
+    dest: str
+
+
 class LatencyTestSpec(BaseModel):
     """Specification for a latency test"""
 
@@ -205,6 +213,7 @@ class LatencyTestSpec(BaseModel):
 class RTTTestSpec(BaseModel):
     """Specification for an RTT test"""
 
+    source: Optional[str] = None
     dest: str
     count: Optional[int] = 10
     interval: Optional[str] = "PT1S"
